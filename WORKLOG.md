@@ -1,5 +1,44 @@
 # GeminiPWA titanexp β 開発・検証ログ
 
+## 2026-12-12 — モデル一覧のみ更新・公開版検収
+
+### 作業対象と方針
+
+- 正本は `D:\Digital River\PWA\geminipwa-deploy`、公開先は `https://titanexp.github.io/geminipwa/`。
+- 通常版 `titan823`、他の複製、ユーザーデータ、IndexedDB、保存済みAPIキー、アプリのバージョン番号、Service Worker、送信ペイロードの構築ロジックは変更しない。
+- 追加したのは公式APIのモデル選択肢。既存モデルIDは消さず、旧選択を保持する。
+
+### 内容・根拠
+
+- Gemini：`gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`。
+- Gemini画像：`gemini-nano-banana-3`, `gemini-nano-banana-2.1` をチャット用ドロップダウン、画像用ドロップダウン、画像モデル判定配列、画像モデル表示メニューに追加。
+- Claude：`claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`。
+- OpenAI：`gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`。
+- xAI：`grok-4.7`。DeepSeekの現行正式モデル `deepseek-flash` / `deepseek-v4-pro` は更新不要と確認。
+- 既存 `gemini-4-argon` は、2026-12-15よりCarbonへAPIルーティングされる予定のため「旧・互換モデル」へ移した（値は保持）。
+- 既存のOpenAIモデル選択グループで抜けていた `</optgroup>` のみ修復した。
+- 公式資料：
+  - https://aistudio.google.com/docs/models
+  - https://platform.claude.com/docs/en/models/overview
+  - https://developers.openai.com/api/docs/models
+  - https://docs.grok.com/developers/models
+  - https://api-docs.deepseek.com/
+
+### 検収
+
+- 初回一覧更新：`e9540a0`。グループ修正・専用テスト追加：`9dc2429`。
+- `node --test tests/*.test.cjs`：10/10 PASS（既存5、モデル一覧新規5）。
+- 一覧の重複なし、旧モデルID保持、画像モデルIDの表示先同期、Live API専用モデルの混入なし、既定値不変。
+- `git diff --check`：PASS。変更箇所は一覧とテスト・本ログのみ。
+- GitHub `origin/main` に両コミットのpush成功。GitHub Pagesの `index.html` をキャッシュ回避でHTTP取得し、HTTP 200および `gemini-4-carbon`, `gemini-nano-banana-3`, `gpt-6.3-astra`, `grok-4.7` の含有を確認。
+- PWAのナビゲーションは既存 `sw.js` のネットワーク優先方式。ブラウザ内の既存タブやオフラインキャッシュは、再読み込みしない限り旧画面を保持する可能性がある。
+
+### 明示的に対象外
+
+- 新規モデルごとの生成API互換性・思考設定・画像オプション・料金・権限に関する実通信試験は実施していない。リスト掲載は成功するAPI呼び出しを保証しない。
+- 現在のGemini送信処理は、`gemini-3.8-flash` と `gemini-4-argon` のみ特別扱いする。新規Gemini 4モデルでは旧 `thinkingBudget` を保存している場合に非互換パラメータ送信の可能性が残る。依頼が「モデル一覧だけ」なので送信ロジックは変更していない。
+- 既存のブラウザ保存値やAPIキーを読み出しての実通信は行っていない。
+
 ## 2026-10-25 — 前セッション引き継ぎ監査
 
 ### 対象と不変条件
