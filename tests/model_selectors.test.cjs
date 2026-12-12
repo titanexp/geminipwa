@@ -103,3 +103,27 @@ test("Live-only models are not placed in ordinary generateContent selector", () 
     assert.ok(!ids.includes(id), `unsupported Live-only model ${id}`);
   }
 });
+
+test("all selectable model labels are free of parenthesized annotations", () => {
+  for (const id of [
+    ...Object.keys(required),
+    "video-gen-settings-model",
+    "llmaggregator-model-name",
+  ]) {
+    const markup = selectMarkup(id);
+    const labels = [...markup.matchAll(/<(?:option|optgroup)\b[^>]*>([^<]*)/gi)]
+      .map((m) => m[1].trim());
+    for (const label of labels) {
+      assert.ok(!/[()（）]/.test(label), `unexpected annotation in ${id}: ${label}`);
+    }
+  }
+  for (const table of ["IMAGE_GEN_MODEL_OPTIONS_BY_PROVIDER", "VIDEO_GEN_MODEL_OPTIONS_BY_PROVIDER"]) {
+    const start = html.indexOf("const " + table + " = ");
+    assert.ok(start >= 0, table);
+    const end = html.indexOf("\n      };", start);
+    assert.ok(end > start, table);
+    for (const [, label] of html.slice(start, end).matchAll(/text: "([^"]+)"/g)) {
+      assert.ok(!/[()（）]/.test(label), `unexpected annotation in ${table}: ${label}`);
+    }
+  }
+});
