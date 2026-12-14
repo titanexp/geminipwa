@@ -17,6 +17,10 @@ for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
   }
 }
 assert.ok(scriptCount > 0, "inline JavaScript found");
+const supportMatch = html.match(/const GEMINI_THINKING_LEVELS = Object\.freeze\(\{([\s\S]*?)\}\);/);
+assert.ok(supportMatch, "model-specific thinking support table");
+const thinkingLevels = new Function("return {" + supportMatch[1] + "}")();
+const geminiThinkingLevelsFor = (model) => thinkingLevels[model] || null;
 
 function codeBetween(begin, end, startAt = 0) {
   const a = html.indexOf(begin, startAt);
@@ -38,17 +42,18 @@ const buildMessages = new Function(
   "contextPresencePenalty", "contextFrequencyPenalty",
   "contextGeminiTopK", "contextGeminiThinkingBudget",
   "contextGeminiThinkingLevel38", "contextGeminiThinkingLevelArgon",
-  "contextIncludeThoughts",
+  "contextGeminiThinkingLevelsByModel", "contextIncludeThoughts",
+  "geminiThinkingLevelsFor",
   messagesCode + "\nreturn { apiMessages, commonGenerationConfig };"
 );
-function messageCase(model, level, includeThoughts = false) {
+function messageCase(model, level, includeThoughts = false, savedLevels = { [model]: level }) {
   return buildMessages(
     [{ role: "user", parts: [{ text: "Hello" }] }],
     "gemini", model, true, "dummy user", true, "dummy model",
     0.7, 2048, 0.9, 0, 0, 40, 777,
     model === "gemini-3.8-flash" ? level : "",
     model === "gemini-4-argon" ? level : "",
-    includeThoughts
+    savedLevels, includeThoughts, geminiThinkingLevelsFor
   );
 }
 
@@ -60,6 +65,7 @@ const requestCode = codeBetween(
 const buildRequest = new Function(
   "model", "generationConfig", "messagesForApi", "systemInstruction",
   "serviceTier", "state", "enableImageGen", "enableGrounding",
+  "geminiThinkingLevelsFor",
   requestCode + "\nreturn requestBody;"
 );
 const state = { settings: {
@@ -70,7 +76,7 @@ function requestCase(model, messages, config, serviceTier) {
   return buildRequest(
     model, config, messages,
     { parts: [{ text: "System prompt" }] },
-    serviceTier, state, false, false
+    serviceTier, state, false, false, geminiThinkingLevelsFor
   );
 }
 
@@ -144,6 +150,48 @@ const argon = requestCase("gemini-4-argon", [], {
   temperature: 0.3, thinkingConfig: { thinkingBudget: 777 }
 });
 assert.ok(!argon.generationConfig?.thinkingConfig?.thinkingBudget);
+
+// Newly added models use per-model thinking levels, never a legacy budget.
+for (const model of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"]) {
+  for (const level of ["low", "medium", "high"]) {
+    const { apiMessages, commonGenerationConfig } = messageCase(model, level, true);
+    assert.deepEqual(apiMessages.map((m) => m.role), ["user", "user"]);
+    const req = requestCase(model, apiMessages, commonGenerationConfig);
+    assert.equal(req.generationConfig.thinkingConfig.thinkingLevel, level.toUpperCase());
+    assert.ok(!("thinkingBudget" in req.generationConfig.thinkingConfig));
+    for (const field of ["temperature", "topP", "topK", "presencePenalty", "frequencyPenalty"])
+      assert.ok(!(field in req.generationConfig), model + " " + field);
+  }
+  const defaults = messageCase(model, "", false);
+  const req = requestCase(model, defaults.apiMessages, defaults.commonGenerationConfig);
+  assert.ok(!req.generationConfig?.thinkingConfig?.thinkingLevel);
+  assert.ok(!req.generationConfig?.thinkingConfig?.thinkingBudget);
+}
+for (const model of ["gemini-3.6-flash", "gemini-3.5-flash-lite"]) {
+  const { apiMessages, commonGenerationConfig } = messageCase(model, "minimal", true);
+  const req = requestCase(model, apiMessages, commonGenerationConfig);
+  assert.equal(req.generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
+  assert.ok(!("thinkingBudget" in req.generationConfig.thinkingConfig));
+}
+for (const model of ["gemini-3.1-flash-lite", "gemini-3-flash-preview"]) {
+  assert.ok(geminiThinkingLevelsFor(model).includes("minimal"));
+  const req = requestCase(model, [], { thinkingConfig: { thinkingLevel: "MINIMAL", thinkingBudget: 777 } });
+  assert.equal(req.generationConfig.thinkingConfig.thinkingLevel, "MINIMAL");
+  assert.ok(!("thinkingBudget" in req.generationConfig.thinkingConfig));
+}
+const perModelLevels = {
+  "gemini-4-carbon": "high",
+  "gemini-4-neon": "low",
+};
+for (const [model, level] of Object.entries(perModelLevels)) {
+  const result = messageCase(model, "", false, perModelLevels);
+  const req = requestCase(model, result.apiMessages, result.commonGenerationConfig);
+  assert.equal(req.generationConfig.thinkingConfig.thinkingLevel, level.toUpperCase());
+}
+const unsupported = messageCase("gemini-4-carbon", "xhigh", false);
+const unsupportedReq = requestCase("gemini-4-carbon", unsupported.apiMessages, unsupported.commonGenerationConfig);
+assert.ok(!unsupportedReq.generationConfig?.thinkingConfig?.thinkingLevel);
+assert.ok(!unsupportedReq.generationConfig?.thinkingConfig?.thinkingBudget);
 
 assert.equal((html.match(/id="gemini-thinking-level-38"/g) || []).length, 1);
 assert.equal((html.match(/id="gemini-thinking-level-argon"/g) || []).length, 1);

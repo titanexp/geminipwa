@@ -10490,6 +10490,15 @@
                   思考プロセス
                 </summary>
                 <div style="padding-left: 15px">
+                  <div id="gemini-thinking-level-current-row" hidden>
+                    <label for="gemini-thinking-level-current">Thinking Level:</label>
+                    <select id="gemini-thinking-level-current" aria-label="選択中モデルのThinking Level">
+                      <option value="">モデル既定</option>
+                    </select>
+                    <p style="font-size: 11px; color: var(--text-secondary)">
+                      モデルごとに記憶します。未指定ならAPI側の既定値を使います。
+                    </p>
+                  </div>
                   <div id="gemini-thinking-level-38-row" hidden>
                     <label for="gemini-thinking-level-38">Thinking Level (Gemini 3.8 Flash):</label>
                     <select id="gemini-thinking-level-38" aria-label="Gemini 3.8 Flash Thinking Level">
@@ -15884,6 +15893,23 @@
         { value: "dummy", text: "Dummy AI" },
       ];
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+      // Gemini 3/4 generateContent: thinkingLevel replaces numeric thinkingBudget.
+      // Extra / XHigh is an Antigravity capability, not a safe REST API option.
+      const GEMINI_THINKING_LEVELS = Object.freeze({
+        "gemini-4-carbon": ["low", "medium", "high"],
+        "gemini-4-neon": ["low", "medium", "high"],
+        "gemini-4-hydrogen": ["low", "medium", "high"],
+        "gemini-4-argon": ["low", "medium", "high"],
+        "gemini-3.8-flash": ["low", "medium", "high"],
+        "gemini-3.7-flash": ["low", "medium", "high"],
+        "gemini-3.6-flash": ["minimal", "low", "medium", "high"],
+        "gemini-3.5-flash": ["minimal", "low", "medium", "high"],
+        "gemini-3.5-flash-lite": ["minimal", "low", "medium", "high"],
+        "gemini-3.1-flash-lite": ["minimal", "low", "medium", "high"],
+        "gemini-3.1-pro-preview": ["low", "medium", "high"],
+        "gemini-3-flash-preview": ["minimal", "low", "medium", "high"],
+      });
+      const geminiThinkingLevelsFor = (model) => GEMINI_THINKING_LEVELS[model] || null;
 const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
         const DEFAULT_CLAUDE_MODEL = 'claude-haiku-4-5-20251001';
         const DEFAULT_OPENAI_MODEL = 'gpt-3.5-turbo';
@@ -16778,6 +16804,8 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
         geminiFrequencyPenaltyInput: byId("gemini-frequency-penalty"),
         geminiThinkingBudgetInput: byId("gemini-thinking-budget"),
         geminiThinkingLevel38Row: byId("gemini-thinking-level-38-row"),
+        geminiThinkingLevelCurrentRow: byId("gemini-thinking-level-current-row"),
+        geminiThinkingLevelCurrentSelect: byId("gemini-thinking-level-current"),
         geminiThinkingLevel38Select: byId("gemini-thinking-level-38"),
         geminiThinkingLevelArgonRow: byId("gemini-thinking-level-argon-row"),
         geminiThinkingLevelArgonSelect: byId("gemini-thinking-level-argon"),
@@ -17471,6 +17499,7 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
           geminiThinkingBudget: null,
           geminiThinkingLevel38: "",
           geminiThinkingLevelArgon: "",
+          geminiThinkingLevelsByModel: {},
           geminiMaxTokensSliderMax: null,
           geminiTopKSliderMax: null,
           geminiThinkingBudgetSliderMax: null,
@@ -24224,7 +24253,19 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
           const is38Flash = selectedModel === "gemini-3.8-flash";
           elements.geminiThinkingLevel38Row.hidden = !is38Flash;
           elements.geminiThinkingLevelArgonRow.hidden = !isArgon;
-          const usesThinkingLevel = is38Flash || isArgon;
+          const supportedLevels = geminiThinkingLevelsFor(selectedModel);
+          const isCurrent = Boolean(supportedLevels) && !is38Flash && !isArgon;
+          elements.geminiThinkingLevelCurrentRow.hidden = !isCurrent;
+          if (isCurrent) {
+            const select = elements.geminiThinkingLevelCurrentSelect;
+            select.replaceChildren(new Option("モデル既定", ""));
+            for (const level of supportedLevels) {
+              select.add(new Option(level.charAt(0).toUpperCase() + level.slice(1), level));
+            }
+            const saved = state.settings.geminiThinkingLevelsByModel?.[selectedModel] || "";
+            select.value = supportedLevels.includes(saved) ? saved : "";
+          }
+          const usesThinkingLevel = Boolean(supportedLevels);
           elements.geminiThinkingBudgetLegacy.hidden = usesThinkingLevel;
           elements.geminiThinkingBudgetLegacy.style.display = usesThinkingLevel ? "none" : "";
           elements.geminiThinkingBudgetLegacyNote.hidden = usesThinkingLevel;
@@ -27557,6 +27598,16 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
           });
           elements.geminiModelNameSelect.addEventListener("change", () => {
             uiUtils.updateGeminiArgonFlexAvailability();
+          });
+          elements.geminiThinkingLevelCurrentSelect.addEventListener("change", () => {
+            const model = elements.geminiModelNameSelect.value;
+            const supported = geminiThinkingLevelsFor(model);
+            const level = elements.geminiThinkingLevelCurrentSelect.value;
+            if (!supported || (level && !supported.includes(level))) return;
+            state.settings.geminiThinkingLevelsByModel = {
+              ...(state.settings.geminiThinkingLevelsByModel || {}),
+              [model]: level,
+            };
           });
           elements.updateAppBtn.addEventListener("click", () =>
             this.updateApp(),
@@ -32612,6 +32663,7 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
             contextGeminiThinkingBudget,
             contextGeminiThinkingLevel38,
             contextGeminiThinkingLevelArgon,
+          contextGeminiThinkingLevelsByModel,
             contextGeminiPseudoStreaming,
             contextGeminiEnableGrounding;
 
@@ -32682,6 +32734,9 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
             contextGeminiThinkingLevelArgon =
               sourceSessionContext?.thinkingLevelArgon ??
               state.settings.geminiThinkingLevelArgon;
+            contextGeminiThinkingLevelsByModel =
+              sourceSessionContext?.thinkingLevelsByModel ??
+              state.settings.geminiThinkingLevelsByModel;
             contextGeminiPseudoStreaming =
               sourceSessionContext?.pseudoStreaming ??
               state.settings.geminiPseudoStreaming;
@@ -32970,7 +33025,7 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
               ? contextDummyModel.trim()
               : null;
 
-          // Gemini 3.8 Flash / 4 Argon は応答の事前入力 (末尾の model ターン) を受け付けない。
+          // ThinkingLevelを使うGemini 3/4モデルは末尾の model ターンで事前入力しない。
           // 設定は保存したまま、このリクエストでのみ送信しない。
           const isGemini38FlashRequest =
             selectedApiProvider === "gemini" &&
@@ -32979,12 +33034,14 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
             selectedApiProvider === "gemini" &&
             modelNameToUse === "gemini-4-argon";
           const usesGeminiThinkingLevel =
-            isGemini38FlashRequest || isGeminiArgonRequest;
+            selectedApiProvider === "gemini" &&
+            Boolean(geminiThinkingLevelsFor(modelNameToUse));
           const requestedGeminiThinkingLevel = isGemini38FlashRequest
             ? contextGeminiThinkingLevel38
             : isGeminiArgonRequest
               ? contextGeminiThinkingLevelArgon
-              : "";
+              : (contextGeminiThinkingLevelsByModel?.[modelNameToUse] || "");
+          const availableGeminiLevels = geminiThinkingLevelsFor(modelNameToUse) || [];
 
           if (dummyUserTextToUse)
             apiMessages.push({
@@ -33012,14 +33069,14 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
             if (contextGeminiTopK !== null)
               commonGenerationConfig.topK = contextGeminiTopK;
             if (
-              (usesGeminiThinkingLevel && ["low", "medium", "high"].includes(requestedGeminiThinkingLevel)) ||
+              (usesGeminiThinkingLevel && availableGeminiLevels.includes(requestedGeminiThinkingLevel)) ||
               (!usesGeminiThinkingLevel && contextGeminiThinkingBudget !== null) ||
               contextIncludeThoughts
             ) {
               commonGenerationConfig.thinkingConfig =
                 commonGenerationConfig.thinkingConfig || {};
               if (usesGeminiThinkingLevel &&
-                  ["low", "medium", "high"].includes(requestedGeminiThinkingLevel)) {
+                  availableGeminiLevels.includes(requestedGeminiThinkingLevel)) {
                 commonGenerationConfig.thinkingConfig.thinkingLevel =
                   requestedGeminiThinkingLevel.toUpperCase();
               } else if (
@@ -35687,6 +35744,9 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
             elements.geminiThinkingLevel38Select.value;
           newSettings.geminiThinkingLevelArgon =
             elements.geminiThinkingLevelArgonSelect.value;
+          newSettings.geminiThinkingLevelsByModel = {
+            ...(state.settings.geminiThinkingLevelsByModel || {}),
+          };
           newSettings.geminiMaxTokensSliderMax =
             getSliderMaxValue("gemini-max-tokens");
           newSettings.geminiTopKSliderMax = getSliderMaxValue("gemini-top-k");
@@ -38076,6 +38136,10 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
             config.topK = state.settings.geminiTopK;
             config.thinkingBudget = state.settings.geminiThinkingBudget;
             config.thinkingLevel38 = state.settings.geminiThinkingLevel38;
+            config.thinkingLevelArgon = state.settings.geminiThinkingLevelArgon;
+            config.thinkingLevelsByModel = {
+              ...(state.settings.geminiThinkingLevelsByModel || {}),
+            };
             config.includeThoughts = state.settings.geminiIncludeThoughts;
             config.expandThoughtsByDefault =
               state.settings.geminiExpandThoughtsByDefault;
@@ -40486,8 +40550,7 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
           }
 
           if (
-            model !== "gemini-3.8-flash" &&
-            model !== "gemini-4-argon" &&
+            !geminiThinkingLevelsFor(model) &&
             (state.settings.geminiThinkingBudget !== null ||
               state.settings.geminiIncludeThoughts)
           ) {
@@ -40508,19 +40571,22 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
               delete finalGenerationConfig.thinkingConfig;
           }
 
-          if (model === "gemini-4-argon" || model === "gemini-3.8-flash") {
-            // 新モデルは旧サンプリングパラメータを使用しない。
-            delete finalGenerationConfig.temperature;
-            delete finalGenerationConfig.topP;
-            delete finalGenerationConfig.topK;
-            delete finalGenerationConfig.presencePenalty;
-            delete finalGenerationConfig.frequencyPenalty;
-            delete finalGenerationConfig.candidateCount;
+          if (geminiThinkingLevelsFor(model)) {
+            if (model.startsWith("gemini-4-") || model === "gemini-3.8-flash") {
+              // Gemini 4/3.8 は従来のsampling設定をリクエストに含めない。
+              delete finalGenerationConfig.temperature;
+              delete finalGenerationConfig.topP;
+              delete finalGenerationConfig.topK;
+              delete finalGenerationConfig.presencePenalty;
+              delete finalGenerationConfig.frequencyPenalty;
+              delete finalGenerationConfig.candidateCount;
+            }
             // 思考制御は thinkingLevel。旧 thinkingBudget は送らない。
             if (finalGenerationConfig.thinkingConfig) {
               delete finalGenerationConfig.thinkingConfig.thinkingBudget;
-              if ((model === "gemini-3.8-flash" || model === "gemini-4-argon") &&
-                  !["LOW", "MEDIUM", "HIGH"].includes(finalGenerationConfig.thinkingConfig.thinkingLevel)) {
+              if (!geminiThinkingLevelsFor(model).some(
+                (level) => level.toUpperCase() === finalGenerationConfig.thinkingConfig.thinkingLevel
+              )) {
                 delete finalGenerationConfig.thinkingConfig.thinkingLevel;
               }
               if (Object.keys(finalGenerationConfig.thinkingConfig).length === 0)

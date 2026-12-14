@@ -1,5 +1,16 @@
 # GeminiPWA titanexp β 開発・検証ログ
 
+## 2026-12-14 — Gemini 3/4 Thinking Level 対応
+
+- Gemini 4 Carbon・Neon・Hydrogen およびGemini 3.6 Flash、3.5 Flash-Lite、3.1 Flash-Lite等に、選択モデル別のThinking Levelを追加。モデル既定、Low、Medium、High、対応モデルではMinimalが選択可能。
+- Gemini 3.8 Flashと4 Argonの既存専用設定を維持。Gemini 2.5系の旧数値Thinking Budgetも維持する。
+- 新しい設定は `geminiThinkingLevelsByModel` にモデルID別で保存。チャット作成時の設定スナップショットには `thinkingLevelsByModel` を含める。
+- Gemini 3/4の送信JSONは `generationConfig.thinkingConfig.thinkingLevel` を使用し、既存の `thinkingBudget` や互換しないサンプリング設定を混入させない。未指定時はモデル既定の動作に任せる。
+- AntigravityのExtra / XHighは、直接 `generateContent` REST APIでの互換性を保証できないため選択欄には追加していない。
+- 根拠：Google/Firebase Thinking docs https://firebase.google.com/docs/ai-logic/thinking および Google Gemini API https://ai.google.dev/gemini-api/docs/thinking 。Gemini 4 APIに関する実通信報告も照合。
+- 回帰試験：`node --test tests/*.test.cjs` 13/13 PASS。実装から抜き出したリクエスト生成とUIモデル切替を検査。APIキー・IndexedDB・通常版ローカル未コミット作業には触れていない。
+- 未検証：実ユーザーAPIキーを用いた有料APIリクエスト、サーバー側のレート制限/モデルアクセス可否、ブラウザ内ユーザーデータ固有の不整合。
+
 ## 2026-12-12 — モデル一覧のみ更新・公開版検収
 
 ### 作業対象と方針
